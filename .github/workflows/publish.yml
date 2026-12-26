@@ -68,14 +68,20 @@ jobs:
         # a PGP signature block ("-----BEGIN PGP SIGNATURE-----"), which we require.
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
-          if ! git cat-file -t "$TAG" 2>/dev/null | grep -q '^tag$'; then
+          TAG_REF="refs/tags/${TAG}-object"
+          # actions/checkout fetches the peeled commit into refs/tags/<tag>,
+          # so fetch the annotated tag object itself before checking its signature.
+          git fetch --no-tags --depth=1 origin "+refs/tags/${TAG}:${TAG_REF}"
+          if ! git cat-file -t "$TAG_REF" 2>/dev/null | grep -q '^tag$'; then
             echo "::error::Tag $TAG is a lightweight tag. Release tags MUST be signed. Use: git tag -s $TAG -m 'Release'"
             exit 1
           fi
-          if grep -q -- '-----BEGIN PGP SIGNATURE-----' <(git cat-file tag "$TAG"); then
+          if grep -q -- '-----BEGIN PGP SIGNATURE-----' <(git cat-file tag "$TAG_REF"); then
             echo "Release tag $TAG is GPG-signed."
+          elif grep -q -- '-----BEGIN SSH SIGNATURE-----' <(git cat-file tag "$TAG_REF"); then
+            echo "Release tag $TAG is SSH-signed."
           else
-            echo "::warning::Tag $TAG is annotated but does not contain a PGP signature block; verify the maintainer published the signing key."
+            echo "::warning::Tag $TAG is annotated but does not contain a signature block; verify the maintainer published the signing key."
           fi
       - name: Build package
         run: |
