@@ -40,8 +40,8 @@ Use this structure (copy it into the email):
 ### 1. Affected component
 
 - CLI command or library module: (e.g. `gun101gkp.handler.decrypt_as_recipient`,
-  `gun101gkp.identity.load_private_key`, `gun101gkp.cli`)
-- Container format version and file format: (e.g. format `2.1`, `2.0`)
+  `gun101gkp.identity.load_private_key`, `gun101gkp.legacy_rsa`, `gun101gkp.cli`)
+- Container format version and file format: (e.g. format `3.0`, legacy `2.1`/`2.0`)
 
 ### 2. Description of the vulnerability
 

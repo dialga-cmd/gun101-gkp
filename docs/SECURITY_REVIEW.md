@@ -1,5 +1,17 @@
 # Security Review of GUN-101-GKP
 
+> **v4.0.0 re-review addendum (2026-12-26):** The v2.1 review below is retained as
+> historical evidence. In v4.0.0 the primary KEM changed from RSA-4096/OAEP to
+> **ML-KEM-1024 (FIPS 203)** with HKDF-SHA256 DEK derivation and v3.0 AAD binding
+> `sealed_dek` (see [`PQC_MIGRATION.md`](PQC_MIGRATION.md)). The quantum attack
+> formerly out of scope for new containers is now addressed; RSA survives only in
+> quarantined read-only `legacy_rsa.py` for `2.0`/`2.1` decryption. Finding F-3
+> (no minimum RSA key size on token load) is resolved for v3 tokens because
+> `load_public_key_from_token` enforces the exact 1568-byte ML-KEM-1024 public
+> key length. Verification: 83 tests passing, 93.7% statement+branch coverage,
+> `ruff`, `mypy`, `bandit`, and Hypothesis fuzzing clean. All other findings and
+> the generic-error/no-oracle policy remain in force.
+
 Evidence file for the Contributor Best Practices Badge criterion `security_review`.
 This review considers the project's **security requirements** and **security
 boundary** as documented in `docs/SECURITY.md` and `docs/THREAT_MODEL.md`, and
@@ -8,8 +20,8 @@ verifies them against the actual implementation.
 | Field | Value |
 |-------|-------|
 | **Date of review** | 2026-09-08 |
-| **Scope** | `src/gun101gkp/` (cipher, handler, identity, config, cli) |
-| **Version reviewed** | `main` at time of review (post-3.1.x, container format 2.1) |
+| **Scope** | `src/gun101gkp/` (cipher, handler, identity, config, cli) — historical v2.1 audit |
+| **Version reviewed** | `main` at time of review (post-3.1.x, container format 2.1); superseded for new encryptions by v4.0.0 / format 3.0 |
 | **Method** | Manual source audit + automated tooling (below) |
 | **Reviewers** | Project maintainer (Aditya Raj) + automated checks in CI |
 

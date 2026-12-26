@@ -17,9 +17,9 @@ What does this change do, and why? If it fixes an issue, reference it (e.g. `Clo
 
 ### Security justification (required when cryptography is touched)
 
-If this change touches **key generation, key sealing (`sealed_dek`), DEK handling,
-AES-GCM usage, OAEP parameters, AAD construction, container format/version,
-fingerprint verification, or private-key handling**, write the cryptographic
+If this change touches **key generation, key encapsulation (`sealed_dek`), HKDF/DEK
+handling, AES-GCM usage, legacy OAEP parameters, AAD construction, container
+format/version, fingerprint verification, or private-key handling**, write the cryptographic
 justification here: the property being preserved, the attack considered, and why
 the change is safe. PRs without this will be sent back.
 
@@ -38,9 +38,9 @@ the change is safe. PRs without this will be sent back.
 This library's documented invariants are in `docs/SECURITY.md` and
 `docs/THREAT_MODEL.md`. Confirm every applicable box:
 
-- [ ] This change does **not** reduce the RSA key size below 4096.
-- [ ] This change does **not** expand the RSA public exponent whitelist beyond `{3, 65537}`.
-- [ ] This change does **not** downgrade OAEP parameters (MGF1-SHA256 / SHA-256).
+- [ ] This change keeps **ML-KEM-1024** as the only v3.0 KEM and keeps `legacy_rsa.py` read-only (no RSA key generation or v2.x container creation).
+- [ ] Legacy RSA read-only invariants hold: key size ≥ 4096, exponent in `{3, 65537}`, OAEP MGF1-SHA256 / SHA-256.
+- [ ] This change does **not** downgrade HKDF-SHA256 or v3.0 AAD binding (including `sealed_dek`).
 - [ ] This change does **not** reduce the DEK length below 32 bytes or AES nonce length below 12 bytes.
 - [ ] This change does **not** store any secret key in plaintext on disk.
 - [ ] This change does **not** introduce an error-message oracle (all validation/decryption failures must remain generic `"Decryption failed"`; only malformed JSON/UTF-8 raises `"Invalid container format"`).

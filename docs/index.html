@@ -23,11 +23,12 @@
 <body>
   <p class="meta">Content-Security-Policy: <code>default-src 'none'</code> · Strict-Transport-Security &amp; X-Content-Type-Options: provided by GitHub/PyPI edge infrastructure. Headers are verified in <a href="HARDENING.md" rel="noopener">docs/HARDENING.md</a>.</p>
   <h1>GUN-101-GKP — Ghost Key Protocol</h1>
-  <p>Passwordless asymmetric encryption for files, using <strong>RSA-4096</strong> key encapsulation and <strong>AES-256-GCM</strong> data encryption.</p>
+  <p>Passwordless <strong>post-quantum</strong> asymmetric encryption for files, using <strong>ML-KEM-1024 (FIPS 203)</strong> key encapsulation and <strong>AES-256-GCM</strong> data encryption.</p>
+  <p><strong>v4.0.0 security migration:</strong> RSA-4096/OAEP was replaced by ML-KEM-1024 + HKDF-SHA256 for all new encryptions (<code>3.0</code> format, <code>GUN101GKP-v3-</code> tokens). Legacy <code>2.0</code>/<code>2.1</code> RSA containers remain read-only decryptable; re-encrypt long-lived archives for post-quantum protection. See <a href="https://github.com/dialga-cmd/gun101-gkp/blob/main/docs/PQC_MIGRATION.md" rel="noopener">PQC_MIGRATION.md</a>.</p>
 
   <h2>What problem does it solve?</h2>
   <p>Sending a sensitive file to a specific recipient usually means agreeing on a password or shared secret over a secure channel. GUN-101-GKP removes that step.</p>
-  <p>The recipient generates an RSA-4096 key pair and shares only a <strong>public Identity Token</strong>. Anyone holding that token can encrypt a file for the recipient, but only the holder of the matching private key can decrypt it — with no password and no shared secret exchanged.</p>
+  <p>The recipient generates an ML-KEM-1024 key pair and shares only a <strong>public Identity Token</strong>. Anyone holding that token can encrypt a file for the recipient, but only the holder of the matching private key can decrypt it — with no password and no shared secret exchanged, with resistance to quantum attacks.</p>
 
   <h2>Installation</h2>
   <p>Install GUN-101-GKP from PyPI:</p>
@@ -50,7 +51,7 @@ cp scripts/completions/bash/gun101gkp.bash ~/.local/share/bash-completion/comple
 gun101gkp generate-identity
 
 # Sender: encrypt a file for the recipient
-gun101gkp encrypt report.pdf --recipient GUN101GKP-v2-...
+gun101gkp encrypt report.pdf --recipient GUN101GKP-v3-...
 
 # Recipient: decrypt
 gun101gkp decrypt report.pdf.gkp</pre>
@@ -59,10 +60,11 @@ gun101gkp decrypt report.pdf.gkp</pre>
 
   <h2>How it protects data</h2>
   <ul>
-    <li><strong>Confidentiality</strong> — RSA-4096 with OAEP (SHA-256) and AES-256-GCM protect the file contents.</li>
-    <li><strong>Integrity &amp; authenticity</strong> — the AES-GCM tag detects any modification before decryption proceeds.</li>
-    <li><strong>Wrong-key rejection</strong> — a recipient public-key fingerprint is verified before any RSA operation.</li>
-    <li><strong>Fresh key per file</strong> — a random 256-bit data encryption key (DEK) is generated for every encryption.</li>
+    <li><strong>Confidentiality</strong> — ML-KEM-1024 (FIPS 203), HKDF-SHA256, and AES-256-GCM protect the file contents against classical and quantum attackers.</li>
+    <li><strong>Integrity &amp; authenticity</strong> — the AES-GCM tag detects any modification (including the KEM ciphertext via AAD) before decryption proceeds.</li>
+    <li><strong>Wrong-key rejection</strong> — a recipient public-key fingerprint is verified before any KEM decapsulation.</li>
+    <li><strong>Fresh key per file</strong> — a fresh shared secret and 256-bit data encryption key (DEK) are generated for every encryption.</li>
+    <li><strong>Legacy support</strong> — v2.0/v2.1 RSA containers remain decryptable (read-only); re-encrypt them under a <code>GUN101GKP-v3-</code> token for quantum resistance.</li>
   </ul>
 
   <h2>Project status and security</h2>
@@ -71,6 +73,7 @@ gun101gkp decrypt report.pdf.gkp</pre>
     <li><a href="https://github.com/dialga-cmd/gun101-gkp/blob/main/docs/THREAT_MODEL.md" rel="noopener">Threat model</a></li>
     <li><a href="https://github.com/dialga-cmd/gun101-gkp/blob/main/docs/SECURITY.md" rel="noopener">Security properties</a></li>
     <li><a href="https://github.com/dialga-cmd/gun101-gkp/blob/main/docs/ARCHITECTURE.md" rel="noopener">Architecture (high-level design)</a></li>
+    <li><a href="https://github.com/dialga-cmd/gun101-gkp/blob/main/docs/PQC_MIGRATION.md" rel="noopener">Post-quantum migration guide</a></li>
     <li><a href="https://github.com/dialga-cmd/gun101-gkp/blob/main/ROADMAP.md" rel="noopener">Roadmap</a></li>
     <li><a href="https://github.com/dialga-cmd/gun101-gkp/blob/main/GOVERNANCE.md" rel="noopener">Governance</a></li>
     <li><a href="https://github.com/dialga-cmd/gun101-gkp/blob/main/CODE_OF_CONDUCT.md" rel="noopener">Code of conduct</a></li>

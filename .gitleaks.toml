@@ -8,9 +8,11 @@ useDefault = true
 description = "Truncated example identity tokens shown in README.md and docs. These are documentation placeholders (note the trailing '...'), not real secrets."
 regexes = [
     # Prefix plus a short sample payload terminated by '...' (docs only).
-    '''GUN101GKP-v2-[A-Za-z0-9+/]{1,16}\.\.\.''',
+    '''GUN101GKP-v[23]-[A-Za-z0-9+/]{1,16}\.\.\.''',
 ]
 # Scope the allowlist to documentation files only.
 paths = [
     '''^README\.md$''',
+    '''^docs/index\.md$''',
+    '''^docs/index\.html$''',
 ]

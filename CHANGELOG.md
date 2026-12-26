@@ -7,7 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-26
+
+### Security
+
+- **Post-quantum migration (semver-major)**: Replaced RSA-4096/OAEP-SHA256 key
+  encapsulation with **ML-KEM-1024 (FIPS 203, NIST Level 5)** for all new
+  encryptions, with HKDF-SHA256 DEK derivation bound to the v3.0 AAD (including
+  `sealed_dek`). Protects recorded traffic against Shor's algorithm / "harvest
+  now, decrypt later". See `docs/PQC_MIGRATION.md` for the cryptographic
+  justification.
+- **Read-only legacy support**: RSA-4096/OAEP-SHA256 decryption for container
+  formats `2.0` and `2.1` is quarantined in `gun101gkp.legacy_rsa`; RSA is never
+  generated or used on the v3.0 encryption path. Legacy RSA containers remain
+  decryptable but are **not** quantum-resistant — re-encrypt archives under a
+  `GUN101GKP-v3-` identity token.
+
 ### Changed
+
+- Container format version bumped to `3.0`; supported versions are now
+  `["2.0", "2.1", "3.0"]`.
+- Identity tokens now use prefix `GUN101GKP-v3-` with a 1568-byte raw ML-KEM-1024
+  public key; private keys are stored at
+  `~/.gun101gkp/mlkem1024_private_key.pem` (`0o600`). Existing legacy keys at
+  `~/.gun101gkp/private_key.pem` are untouched.
+- Minimum dependency raised to `cryptography>=48.0.0` for official ML-KEM wheels.
+- CLI `decrypt` gained `--legacy-key` for non-default legacy RSA key paths.
+- Expanded test suite with `tests/test_pqc_migration.py`; 83 tests passing,
+  93.7% statement+branch coverage.
+
+### Changed (pre-existing unreleased)
 
 - Dropped Python 3.10 support; the minimum supported version is now Python 3.11. CI, `tox`,
   documentation, and type/lint targets were updated to match. Optional type annotations now

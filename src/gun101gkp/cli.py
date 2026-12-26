@@ -128,7 +128,10 @@ def cmd_decrypt(args: argparse.Namespace) -> None:
         passphrase = getpass.getpass("Enter passphrase for private key: ")
 
     try:
-        plaintext = decrypt_as_recipient(container_data, passphrase=passphrase)
+        plaintext = decrypt_as_recipient(
+            container_data, passphrase=passphrase,
+            legacy_private_key_path=getattr(args, "legacy_key", None),
+        )
     except (FileNotFoundError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
@@ -169,7 +172,7 @@ def cmd_reset_identity(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="GUN-101-GKP: Ghost Key Protocol for passwordless asymmetric encryption."
+        description="GUN-101-GKP: Ghost Key Protocol for post-quantum passwordless encryption."
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
@@ -224,6 +227,11 @@ def main() -> None:
         "--passphrase",
         action="store_true",
         help="Private key is encrypted with a passphrase",
+    )
+    dec_parser.add_argument(
+        "--legacy-key",
+        help="Path to a legacy RSA-4096 private key (only for v2.0/v2.1 containers; "
+             "defaults to ~/.gun101gkp/private_key.pem)",
     )
     dec_parser.add_argument(
         "--output", help="Output file path (default: input with .gkp removed)"

@@ -5,6 +5,11 @@ GUN-101-GKP. It is the authoritative reference for the OpenSSF
 `code_review_standards` criterion and for the two-person review tracking
 (`two_person_review`).
 
+> **v4.0.0 security migration:** all new encryptions use ML-KEM-1024 (FIPS 203)
+> with HKDF-SHA256 and v3.0 AAD binding; RSA-4096 is quarantined in read-only
+> `legacy_rsa.py` for `2.0`/`2.1` containers. Reviewers must preserve this split
+> (see [`PQC_MIGRATION.md`](PQC_MIGRATION.md)).
+
 ## What needs review
 
 **Every proposed modification** to the repository — code, tests, documentation,
@@ -38,8 +43,10 @@ item:
 - [ ] No regression in existing behavior is introduced.
 
 ### Security invariants (see `docs/SECURITY.md` and `docs/THREAT_MODEL.md`)
-- [ ] RSA key size stays ≥ 4096; public exponent stays in `{3, 65537}`.
-- [ ] OAEP parameters are not weakened (MGF1-SHA256 / SHA-256).
+- [ ] New encryptions use ML-KEM-1024 only; `legacy_rsa.py` remains read-only
+      (no RSA key generation or v2.x container creation).
+- [ ] Legacy RSA read-only invariants hold: key size ≥ 4096, exponent in
+      `{3, 65537}`, OAEP MGF1-SHA256 / SHA-256.
 - [ ] DEK length stays ≥ 32 bytes; AES nonce length stays ≥ 12 bytes.
 - [ ] AES-GCM tag integrity is enforced before plaintext is returned.
 - [ ] No secret key is stored in plaintext on disk.
@@ -47,7 +54,7 @@ item:
       generic `"Decryption failed"`; only malformed JSON/UTF-8 raises
       `"Invalid container format"`.
 - [ ] Existing format versions (`SUPPORTED_FORMAT_VERSIONS`) remain decryptable.
-- [ ] DEK zeroing in encrypt/decrypt paths is preserved.
+- [ ] DEK and shared-secret zeroing in encrypt/decrypt paths is preserved.
 - [ ] Cryptography-touching changes carry a written justification (property
       preserved, attack considered, why it is safe).
 

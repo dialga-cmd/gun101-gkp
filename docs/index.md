@@ -5,18 +5,24 @@ layout: default
 
 # GUN-101-GKP — Ghost Key Protocol
 
-Passwordless asymmetric encryption for files, using **RSA-4096** key encapsulation
-and **AES-256-GCM** data encryption.
+Passwordless **post-quantum** asymmetric encryption for files, using
+**ML-KEM-1024 (FIPS 203)** key encapsulation and **AES-256-GCM** data encryption.
+
+> **v4.0.0 security migration:** RSA-4096/OAEP was replaced by ML-KEM-1024 +
+> HKDF-SHA256 for all new encryptions (`3.0` format, `GUN101GKP-v3-` tokens).
+> Legacy `2.0`/`2.1` RSA containers remain read-only decryptable; re-encrypt
+> long-lived archives for post-quantum protection. See
+> [`PQC_MIGRATION.md`](PQC_MIGRATION.md).
 
 ## What problem does it solve?
 
 Sending a sensitive file to a specific recipient usually means agreeing on a
 password or shared secret over a secure channel. GUN-101-GKP removes that step.
 
-The recipient generates an RSA-4096 key pair and shares only a **public Identity
-Token**. Anyone holding that token can encrypt a file for the recipient, but only
-the holder of the matching private key can decrypt it — with no password and no
-shared secret exchanged.
+The recipient generates an ML-KEM-1024 key pair and shares only a **public
+Identity Token**. Anyone holding that token can encrypt a file for the recipient,
+but only the holder of the matching private key can decrypt it — with no password
+and no shared secret exchanged, and with resistance to quantum attacks.
 
 It is built for:
 
@@ -62,7 +68,7 @@ Start a new Bash session after installing the completion file.
 gun101gkp generate-identity
 
 # Sender: encrypt a file for the recipient
-gun101gkp encrypt report.pdf --recipient GUN101GKP-v2-...
+gun101gkp encrypt report.pdf --recipient GUN101GKP-v3-...
 
 # Recipient: decrypt
 gun101gkp decrypt report.pdf.gkp
@@ -73,14 +79,16 @@ and the [API reference](https://github.com/dialga-cmd/gun101-gkp/blob/main/docs/
 
 ## How it protects data
 
-- **Confidentiality** — RSA-4096 with OAEP (SHA-256) and AES-256-GCM protect the
-  file contents.
-- **Integrity & authenticity** — the AES-GCM tag detects any modification before
-  decryption proceeds.
+- **Confidentiality** — ML-KEM-1024 (FIPS 203), HKDF-SHA256, and AES-256-GCM
+  protect the file contents against classical and quantum attackers.
+- **Integrity & authenticity** — the AES-GCM tag detects any modification
+  (including the KEM ciphertext via AAD) before decryption proceeds.
 - **Wrong-key rejection** — a recipient public-key fingerprint is verified before
-  any RSA operation.
-- **Fresh key per file** — a random 256-bit data encryption key (DEK) is generated
-  for every encryption.
+  any KEM decapsulation.
+- **Fresh key per file** — a fresh shared secret and 256-bit data encryption key
+  (DEK) are generated for every encryption.
+- **Legacy support** — v2.0/v2.1 RSA containers remain decryptable (read-only);
+  re-encrypt them under a `GUN101GKP-v3-` token for quantum resistance.
 
 ## Project status and security
 
@@ -90,6 +98,7 @@ This project follows secure-development best practices. See:
 - [Threat model](https://github.com/dialga-cmd/gun101-gkp/blob/main/docs/THREAT_MODEL.md)
 - [Security properties](https://github.com/dialga-cmd/gun101-gkp/blob/main/docs/SECURITY.md)
 - [Security review](https://github.com/dialga-cmd/gun101-gkp/blob/main/docs/SECURITY_REVIEW.md)
+- [Post-quantum migration guide](https://github.com/dialga-cmd/gun101-gkp/blob/main/docs/PQC_MIGRATION.md)
 - [Architecture (high-level design)](https://github.com/dialga-cmd/gun101-gkp/blob/main/docs/ARCHITECTURE.md)
 - [Site hardening headers](https://github.com/dialga-cmd/gun101-gkp/blob/main/docs/HARDENING.md)
 - [Code review standards](https://github.com/dialga-cmd/gun101-gkp/blob/main/docs/CODE_REVIEW.md)

@@ -29,7 +29,7 @@ If it involves the CLI, show the exact commands in order.
 ```bash
 # example
 gun101gkp generate-identity
-gun101gkp encrypt report.pdf --recipient GUN101GKP-v2-<token>
+gun101gkp encrypt report.pdf --recipient GUN101GKP-v3-<token>
 gun101gkp decrypt report.pdf.gkp
 ```
 

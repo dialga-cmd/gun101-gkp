@@ -40,7 +40,7 @@ _gun101gkp()
         --recipient|--token)
             return 0
             ;;
-        --output)
+        --output|--legacy-key)
             compopt -o filenames 2>/dev/null || true
             COMPREPLY=( $(compgen -f -- "$cur") )
             return 0
@@ -63,7 +63,7 @@ _gun101gkp()
                 options="-h --help --recipient --output"
                 ;;
             decrypt)
-                options="-h --help --passphrase --output"
+                options="-h --help --passphrase --legacy-key --output"
                 ;;
             reset-identity)
                 options="-h --help"

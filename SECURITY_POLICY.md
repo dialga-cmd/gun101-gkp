@@ -4,6 +4,12 @@ This document explains how security vulnerabilities in **GUN-101-GKP (Ghost Key
 Protocol)** are handled. If you work with this library at all — even if you just
 installed it once — this page is worth two minutes of your time.
 
+> **v4.0.0 post-quantum security migration:** new encryptions use ML-KEM-1024
+> (FIPS 203) + HKDF-SHA256 + AES-256-GCM (`3.0` format, `GUN101GKP-v3-` tokens),
+> replacing RSA-4096/OAEP. Legacy `2.0`/`2.1` RSA containers remain read-only
+> decryptable and should be re-encrypted for quantum resistance. See
+> [`docs/PQC_MIGRATION.md`](docs/PQC_MIGRATION.md) and [`CHANGELOG.md`](CHANGELOG.md).
+
 ---
 
 ## Supported versions
@@ -18,7 +24,8 @@ line. See `RELEASING.md` for the release process.
 
 | Version        | Supported          |
 | -------------- | ------------------ |
-| 3.1.x          | Yes (latest: 3.1.2) |
+| 4.x            | Yes (latest: 4.0.0) |
+| 3.1.x          | No (legacy RSA line) |
 | 3.0.x          | No |
 | 2.x            | No |
 | < 2.x          | No |
@@ -33,12 +40,13 @@ published to PyPI via the tag-triggered `publish.yml` workflow).
 GUN-101-GKP provides:
 
 - **Confidentiality** of file contents against anyone who does not hold the
-  recipient's matching RSA-4096 private key.
+  recipient's matching ML-KEM-1024 private key (format 3.0), including quantum
+  adversaries running Shor's algorithm.
 - **Authenticity/integrity** of the container via AES-256-GCM, including binding
-  of the protocol, format version, and recipient fingerprint to the ciphertext
-  (format 2.1).
-- **Wrong-key rejection**: the recipient's fingerprint is verified before any RSA
-  operation.
+  of the protocol, format version, recipient fingerprint, and KEM ciphertext to
+  the payload (format 3.0).
+- **Wrong-key rejection**: the recipient's fingerprint is verified before any
+  KEM decapsulation / legacy RSA operation.
 - **Sender statelessness**: the sender holds no secret material.
 - **Generic failure messages**: no error-message oracle between failure modes.
 
@@ -53,8 +61,9 @@ CLI, or the documented security guarantees.
 
 **Not in scope (see the threat model for rationale):** private-key compromise by
 other means, malware on the decrypting machine, side-channel attacks on the
-hardware, quantum-computing attacks on RSA-4096 (Shor's algorithm), forward
-secrecy, and metadata/traffic-analysis protection.
+hardware, quantum-computing attacks on legacy v2.0/v2.1 RSA-4096 containers
+(re-encrypt under a `GUN101GKP-v3-` identity), forward secrecy, and
+metadata/traffic-analysis protection.
 
 If a report falls outside the library's scope, you will still receive an honest
 explanation of *why* it is out of scope.
@@ -78,7 +87,8 @@ The more precise the report, the faster it is triaged. A good report covers:
 
 1. **Affected component** — which CLI command and/or which module
    (`gun101gkp.handler`, `gun101gkp.identity`, `gun101gkp.cipher`,
-   `gun101gkp.cli`, `gun101gkp.config`), and which container format version.
+   `gun101gkp.cli`, `gun101gkp.config`, `gun101gkp.legacy_rsa`), and which
+   container format version.
 2. **Description** — a clear technical account of the vulnerability and its
    impact (confidentiality break, integrity break, key recovery, error-message
    oracle, parameter weakening, DEK/private-key memory handling, etc.).
@@ -124,13 +134,15 @@ your preference will be respected.
 Contributions that attempt to weaken the following will be rejected, regardless
 of intent (see `CONTRIBUTING.md`):
 
-- RSA-4096 minimum key size; public exponent whitelist `{3, 65537}`.
-- OAEP with MGF1-SHA256 / SHA-256 — no downgrade to PKCS#1 v1.5 or weaker hashes.
+- ML-KEM-1024 as the sole v3.0 encapsulation primitive (no classical downgrade).
+- Legacy RSA read-only invariants: 4096-bit minimum, exponent whitelist
+  `{3, 65537}`, OAEP with MGF1-SHA256 / SHA-256 — no downgrade to PKCS#1 v1.5 or
+  weaker hashes, and no RSA generation in the v3.0 path.
 - DEK length 32 bytes minimum; AES-GCM nonce 12 bytes; tag 16 bytes.
 - Generic `"Decryption failed"` errors (no error-message oracle).
-- Zeroing of the DEK after use; PEM key file at `~/.gun101gkp/private_key.pem`
-  written with `0o600`.
-- Continued decryption support for container format `2.0` and `2.1`.
+- Zeroing of the DEK and shared secret after use; PEM key files written with
+  `0o600`.
+- Continued read-only decryption support for container formats `2.0` and `2.1`.
 
 ## Recognition that security is hard
 

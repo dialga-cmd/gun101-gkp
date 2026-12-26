@@ -38,16 +38,16 @@ Roughly how would you implement it? Point at the files it would touch
 
 ## Security implications
 
-Does this feature touch **key derivation, key sealing, DEK handling, AES-GCM
-usage, OAEP parameters, AAD construction, container format/version, or
-fingerprint verification**?
+Does this feature touch **key derivation, key encapsulation, DEK handling,
+AES-GCM usage, legacy OAEP parameters, AAD construction, container
+format/version, or fingerprint verification**?
 
 - **No** — it is orthogonal to the cryptography (e.g. a convenience output path).
 - **Yes** — provide a written cryptographic justification: the property being
   preserved, the attack considered, and why the change is safe. Per
-  `CONTRIBUTING.md`, changes that weaken the protected invariants (RSA-4096,
-  OAEP-SHA256, 32-byte DEK, 12-byte nonce, generic failure messages, container
-  format compatibility) will not be accepted.
+  `CONTRIBUTING.md`, changes that weaken the protected invariants (ML-KEM-1024,
+  32-byte DEK, 12-byte nonce, generic failure messages, container format
+  compatibility) will not be accepted.
 
 ## Alternatives considered
 

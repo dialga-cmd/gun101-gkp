@@ -43,7 +43,7 @@ except Exception:  # pragma: no cover
     __version__ = '0.0.0'
 
 __title__ = "gun101gkp"
-__description__ = "Passwordless asymmetric encryption using RSA-4096 and AES-256-GCM"
+__description__ = "Post-quantum passwordless encryption using ML-KEM-1024 and AES-256-GCM"
 __url__ = "https://github.com/dialga-cmd/gun101-gkp"
 __author__ = "Aditya Raj"
 __license__ = "MIT"

@@ -30,7 +30,7 @@ from gun101gkp.identity import generate_identity, load_public_key_from_token
 
 @pytest.fixture(scope="module")
 def identity(tmp_path_factory):
-    """One RSA-4096 identity shared by all fuzz examples.
+    """One ML-KEM-1024 identity shared by all fuzz examples.
 
     Key generation is intentionally excluded from the fuzzed input space and
     performed exactly once per module so the examples stay fast.

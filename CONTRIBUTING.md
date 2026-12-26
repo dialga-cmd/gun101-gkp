@@ -86,8 +86,10 @@ To also run the CLI without installing, you can use:
 HOME="$PWD/.testhome" PYTHONPATH=src python -m gun101gkp.cli --help
 ```
 
-The identity key is stored under `~/.gun101gkp/private_key.pem`, so for any manual testing
-use a throwaway `HOME` (as above) or pass `--help`/`--version` only.
+The v3 ML-KEM-1024 identity key is stored under
+`~/.gun101gkp/mlkem1024_private_key.pem` (legacy RSA key:
+`~/.gun101gkp/private_key.pem`), so for any manual testing use a throwaway `HOME`
+(as above) or pass `--help`/`--version` only.
 
 ## Running the test suite
 
@@ -98,16 +100,17 @@ pytest tests/ -v
 A passing run ends with:
 
 ```
-============================= 34 passed in ...s ==============================
+============================= 83 passed in ...s ==============================
 ```
 
-All 34 tests currently pass on a clean checkout. The suite is deliberately slow-ish
-(roughly 30–40 seconds) because several tests generate real RSA-4096 keys and exercise the
-CLI end-to-end via subprocesses. It is normal and expected that the suite takes a while.
+All 83 tests currently pass on a clean checkout. The suite generates real
+ML-KEM-1024 keys (fast) plus a small number of RSA-4096 keys to verify read-only
+legacy decryption, and exercises the CLI end-to-end via subprocesses.
 
 Notable points:
 
-- Tests live in `tests/test_gkp.py`. Every test has a docstring explaining *which security
+- Tests live in `tests/test_gkp.py`, `tests/test_cli.py`, `tests/test_fuzz.py`, and
+  `tests/test_pqc_migration.py`. Every test has a docstring explaining *which security
   property* it verifies.
 - Several tests spawn the real CLI (`python -m gun101gkp.cli ...`) to prove behaviour at the
   interface level — e.g. that a tampered tag produces **no output file**.
@@ -126,15 +129,17 @@ pytest tests/ --cov=gun101gkp --cov-report=term-missing
 src/gun101gkp/
     config.py       # Protocol constant, format versions, key sizes, paths — the security knobs
     cipher.py       # AES-256-GCM encrypt/decrypt primitives (nonce, ciphertext, tag)
-    identity.py     # RSA-4096 keypair generation, token parse, fingerprint, private key handling
-    handler.py      # Container build/parse: RSA-OAEP sealing + AES-GCM orchestration, AAD
+    identity.py     # ML-KEM-1024 keypair generation, token parse, fingerprint, private key handling
+    handler.py      # Container build/parse: ML-KEM-1024 + HKDF + AES-GCM orchestration, AAD
+    legacy_rsa.py   # Quarantined read-only RSA-4096 decrypt for v2.0/v2.1 containers
     cli.py          # argparse interface: generate-identity, show-identity, fingerprint,
-                    #   encrypt, decrypt, reset-identity
+                    #   encrypt, decrypt (incl. --legacy-key), reset-identity
 docs/
     SECURITY.md     # Exact security properties provided and not provided
     THREAT_MODEL.md # Assets, adversaries, threats in scope, out-of-scope, and rationale
+    PQC_MIGRATION.md # Cryptographic justification and rollout/rollback plan
 tests/
-    test_gkp.py     # 34 security-property tests
+    test_gkp.py, test_cli.py, test_fuzz.py, test_pqc_migration.py
 ```
 
 If you touch something in `config.py` or `handler.py`, read `docs/SECURITY.md` and
@@ -153,7 +158,7 @@ If you touch something in `config.py` or `handler.py`, read `docs/SECURITY.md` a
   a PR; CI enforces it (`ci.yml` → "Lint" job). Type checking uses `mypy` (also enforced in
   CI via the "Type check" job): run `mypy src` locally.
 - **Do not add comments that merely restate the code.** The codebase uses comments only where
-  they explain *why* (for example, why exponent `3` is still accepted in `load_private_key`).
+  they explain *why* (for example, why `legacy_rsa.py` is read-only).
 
 ## Security rules for contributors
 
@@ -168,29 +173,33 @@ maintainers". This protects the repo against impersonated credentials.
 The following are hard floors. Changing any of them requires a written justification AND a
 semver-major release, and even then will be heavily scrutinised:
 
-- RSA key size: **4096 bits minimum** (currently exactly 4096 via `config.RSA_KEY_SIZE`).
-- RSA public exponent must stay within the whitelist `{3, 65537}`; the library generates `65537`.
-- RSA-OAEP must keep MGF1-SHA256 + SHA-256. No downgrade to SHA-1 or raw RSA/PKCS#1 v1.5.
+- New encryptions must use **ML-KEM-1024 (FIPS 203)** only; `legacy_rsa.py` is
+  **read-only** and must never generate RSA keys or create v2.x containers.
+- Legacy RSA read-only invariants (in `legacy_rsa.py`): key size **4096 bits
+  minimum**, public exponent whitelist `{3, 65537}`, OAEP with MGF1-SHA256 +
+  SHA-256. No downgrade to SHA-1 or raw RSA/PKCS#1 v1.5.
 - Data encryption key (DEK) length: **32 bytes (256-bit) minimum** — ever.
 - AES-GCM nonce length: **12 bytes (96-bit)**.
 - Authentication tag: **16 bytes (128-bit)**.
 - Container bounds-fields (`protocol`, `version`, `recipient_fingerprint`, `sealed_dek`,
   `nonce`, `ciphertext`, `tag`) must stay `base64`-encoded in the JSON container.
-- Current format version is `2.1`; decryption must keep accepting `2.0` and `2.1`
+- Current format version is `3.0`; decryption must keep accepting `2.0` and `2.1`
   (`SUPPORTED_FORMAT_VERSIONS`) as long as documented.
-- The identity token prefix `GUN101GKP-v2-` must not change without a migration story.
+- The identity token prefix `GUN101GKP-v3-` must not change without a migration story.
 - **Generic error messages**: all validation/decryption failures raise
   `ValueError("Decryption failed")`; only malformed JSON/UTF-8 raises
   `ValueError("Invalid container format")`. Never introduce an error-message oracle.
-- The DEK must be zeroed/wiped from memory immediately after use in encrypt and decrypt paths.
+- The DEK and ML-KEM shared secret must be zeroed/wiped from memory immediately
+  after use in encrypt and decrypt paths.
 - The private key file must be written with permission `0o600` and with `O_CREAT | O_EXCL`
   (no overwriting an existing identity).
 
 ### Rules for crypto-touching changes
 
-- **Any change touching key generation, key sealing (`sealed_dek`), DEK handling, AES-GCM
-  usage, OAEP parameters, AAD construction, or fingerprint verification requires a
-  written cryptographic justification** in the PR description. State the attack you are
+- **Any change touching key generation, key encapsulation (`sealed_dek`), HKDF/DEK
+  handling, AES-GCM usage, legacy OAEP parameters, AAD construction, or fingerprint
+  verification requires a written cryptographic justification** in the PR description.
+  See `docs/PQC_MIGRATION.md` for the v4.0.0 example. State the attack you are
   considering, the property you are preserving, and why the change is safe.
 - **No new cryptographic primitives implemented from scratch.** Use only the well-audited
   `cryptography` library (the sole runtime dependency). No hand-rolled ciphers, hashes,
@@ -242,18 +251,18 @@ Additional concrete starter tasks:
 1. **Add identity backup / restore CLI commands.** `reset-identity` is irreversible. Add
    `backup-identity` (export the encrypted PEM to a user-chosen path) and `restore-identity`
    (import a PEM if no identity exists). Tie into `identity.py` and `cli.py`; validate that a
-   restored key passes `load_private_key`'s checks (size, exponent).
+   restored key passes `load_private_key`'s ML-KEM-1024 validation.
 2. **Add a `--verify` flag that checks a container's recipient fingerprint without
    decrypting.** `gun101gkp verify <file> --token <TOKEN>` should parse the container and
    compare the embedded `recipient_fingerprint` to the fingerprint of the given token,
-   returning without ever touching the private key or performing an RSA decrypt. Naturally this
-   must respect the generic-error-message rule.
+   returning without ever touching the private key or performing KEM decapsulation / legacy
+   RSA decryption. Naturally this must respect the generic-error-message rule.
 3. **Formalise and expand support for arbitrary binary file types.** The container treats
    plaintext as opaque bytes, so images, archives, executables, etc. should work. Add
    systematic tests for a variety of binary payloads (including empty files and large files)
    and document the guarantee in the README and `docs/SECURITY.md`.
 4. **Improve CLI error messages for malformed tokens.** Today the raw library messages
-   (`"Token must start with prefix 'GUN101GKP-v2-'"`, `"Invalid base64"`, ...) surface in the
+   (`"Token must start with prefix 'GUN101GKP-v3-'"`, `"Invalid base64"`, ...) surface in the
    CLI. Improve the CLI layer's presentation (concise hint + exit code) **without** weakening
    the library's generic decryption-failure messages. `--version`, container introspection if
    added, and `fingerprint` are the touchpoints.
@@ -337,9 +346,9 @@ author has addressed every comment:
    with no unrelated changes.
 3. **Security invariants preserved** — the PR template's security checklist in
    `.github/pull_request_template.md` is fully ticked for `docs/SECURITY.md` and
-   `docs/THREAT_MODEL.md` invariants (RSA-4096, OAEP-SHA256, AES-256-GCM, DEK
-   length, nonce length, no error-message oracle, AAD binding, format-version
-   compatibility).
+   `docs/THREAT_MODEL.md` invariants (ML-KEM-1024, legacy RSA read-only,
+   HKDF-SHA256, AES-256-GCM, DEK length, nonce length, no error-message oracle,
+   AAD binding, format-version compatibility).
 4. **Cryptography changes carry a written justification** — the property being
    preserved, the attack considered, and why the change is safe.
 5. **Tests cover the change** — positive and negative cases; security-affecting

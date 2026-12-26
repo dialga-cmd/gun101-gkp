@@ -12,15 +12,20 @@ follow [CONTRIBUTING.md](../CONTRIBUTING.md).
 The DCO applies to every contribution: **sign off your commits** with
 `git commit -s` (see [`DCO`](../DCO)).
 
+> **v4.0.0 security migration:** new encryptions use ML-KEM-1024 (FIPS 203) +
+> HKDF-SHA256 (`3.0` format, `GUN101GKP-v3-` tokens); RSA-4096 remains read-only
+> for `2.0`/`2.1` containers. See [`PQC_MIGRATION.md`](PQC_MIGRATION.md).
+
 ---
 
 ## Tests
 
 1. **Cover the remaining `identity.py` error paths.** `load_public_key_from_token`
    raises `ValueError("Invalid base64")` on malformed tokens and
-   `ValueError("Failed to deserialize public key from DER")` on bad DER — the
-   latter two branches are currently untested. Add negative tests. (~30 min.)
-   Files: `tests/test_gkp.py`, `src/gun101gkp/identity.py`.
+   `ValueError("Failed to deserialize public key from token")` on wrong-length
+   payloads. Some negative branches are already covered in
+   `tests/test_pqc_migration.py`; expand them further. (~30 min.)
+   Files: `tests/test_pqc_migration.py`, `src/gun101gkp/identity.py`.
 
 2. **Add error-path tests for `handler.encrypt_for_recipient`.**
    Invalid/malformed recipient tokens should fail before any key is generated.

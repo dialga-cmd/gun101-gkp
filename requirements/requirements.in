@@ -8,8 +8,8 @@ build
 setuptools
 wheel
 -c ../constraints-build.txt
-# Runtime
-cryptography
+# Runtime (ML-KEM / FIPS 203 requires >=48.0.0 in official wheels)
+cryptography>=48.0.0
 # Test / lint / type / security
 pytest
 pytest-cov

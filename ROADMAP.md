@@ -7,10 +7,14 @@ maintainability.
 
 Status legend: **Planned** · **In progress** · **Done**
 
+> **v4.0.0 security migration (Done):** the primary KEM moved from RSA-4096/OAEP
+> to ML-KEM-1024 (FIPS 203) with HKDF-SHA256 and v3.0 AAD binding; legacy
+> `2.0`/`2.1` RSA decryption is read-only. See [`docs/PQC_MIGRATION.md`](docs/PQC_MIGRATION.md).
+
 ## Current state (baseline)
 
-- Protocol: Ghost Key Protocol, format `2.1` (decrypts `2.0`/`2.1`).
-- Crypto: RSA-4096 key encapsulation (OAEP/SHA-256) + AES-256-GCM.
+- Protocol: Ghost Key Protocol, format `3.0` (decrypts `2.0`/`2.1` read-only).
+- Crypto: ML-KEM-1024 (FIPS 203) + HKDF-SHA256 + AES-256-GCM; legacy RSA-4096/OAEP-SHA256 decrypt-only.
 - CLI: `generate-identity`, `show-identity`, `fingerprint`, `encrypt`,
   `decrypt`, `reset-identity`.
 - Covered by a security-property test suite and CI (tests, lint, type-check,
@@ -27,8 +31,8 @@ Status legend: **Planned** · **In progress** · **Done**
 
 ### 2. Container verification without decryption (planned)
 - Add a `verify` subcommand that checks a container's recipient fingerprint
-  against a provided token **without** touching the private key or performing an
-  RSA decrypt.
+  against a provided token **without** touching the private key or performing a
+  KEM decapsulation / legacy RSA decrypt.
 - Preserves the generic-error-message rule.
 - **Status:** Planned.
 
@@ -68,16 +72,17 @@ Status legend: **Planned** · **In progress** · **Done**
 The following are **not** planned. They are either out of scope by design or a
 conscious security decision:
 
-- **Post-quantum cryptography** — RSA-4096 is intentionally used; no PQC
-  migration this year (see `THREAT_MODEL.md`).
+- **Post-quantum migration of legacy v2.x archives** — v3.0 containers are
+  post-quantum (ML-KEM-1024), but old RSA-4096 containers must be re-encrypted
+  by their owners (see `docs/PQC_MIGRATION.md`).
 - **Forward secrecy** for the file-encryption scheme (documented non-goal).
 - **Full network protocol / streaming framework** — the library is for file
   encryption, not large streams or interactive key exchange.
 - **New runtime dependencies** without strong justification and prior discussion
   (per `CONTRIBUTING.md`).
-- **Weakening any protected invariant** (RSA-4096, OAEP-SHA256, 32-byte DEK,
-  12-byte nonce, generic error messages, 2.0/2.1 format support) — see the
-  invariants in `CONTRIBUTING.md`.
+- **Weakening any protected invariant** (ML-KEM-1024, 32-byte DEK, 12-byte
+  nonce, 16-byte tag, generic error messages, 2.0/2.1/3.0 format support) — see
+  the invariants in `CONTRIBUTING.md`.
 
 ## How to contribute
 

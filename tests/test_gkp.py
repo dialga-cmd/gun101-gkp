@@ -8,13 +8,14 @@ Each test includes a docstring explaining the security property being verified.
 import base64
 import json
 import os
+import sys
 import tempfile
 
 import pytest
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 
-from gun101gkp import config
+from gun101gkp import config, legacy_rsa
 from gun101gkp.cipher import decrypt, encrypt
 from gun101gkp.handler import decrypt_as_recipient, encrypt_for_recipient
 from gun101gkp.identity import (
@@ -185,7 +186,7 @@ def test_encrypt_different_nonces():
 
 
 def test_encrypt_different_sealed_deks_handler():
-    """Two encryptions produce different sealed DEKs (RSA-OAEP is probabilistic)."""
+    """Two encryptions produce different KEM ciphertexts (ML-KEM encapsulate is randomized)."""
     with tempfile.TemporaryDirectory() as tmpdir:
         original_path = config.PRIVATE_KEY_PATH
         config.PRIVATE_KEY_PATH = os.path.join(tmpdir, "private_key.pem")
@@ -219,22 +220,13 @@ def test_dek_not_in_container():
             plaintext = b"some data"
             container = encrypt_for_recipient(plaintext, recipient_token)
             container_dict = json.loads(container.decode())
-            # The container should not contain the DEK in any field
-            # We can check that the decoded sealed_dek is not equal to the DEK
-            # but we don't have the DEK here. Instead, we can verify that the
-            # sealed_dek is not the plaintext DEK by checking that it's longer
-            # (due to RSA encryption) and not equal to the base64 of 32 random bytes.
-            # This is a soft check; the main point is that the ciphertext and tag
-            # are present and the sealed_dek is present.
+            # The DEK is derived from the ML-KEM shared secret, never serialized.
+            # "sealed_dek" holds the ML-KEM-1024 encapsulation ciphertext (1568 bytes).
             assert "sealed_dek" in container_dict
             assert "nonce" in container_dict
             assert "ciphertext" in container_dict
             assert "tag" in container_dict
-            # Ensure the sealed_dek is not just the base64 of the plaintext
-            # (which would be 32 bytes -> base64 of 44 chars). Actually, the
-            # sealed_dek is RSA-encrypted, so it's the size of the key modulus.
-            # For RSA-4096, the output is 512 bytes. Base64 of that is 684 chars.
-            # We'll just check that it's not 44 chars.
+            assert len(base64.b64decode(container_dict["sealed_dek"])) == config.ML_KEM_CIPHERTEXT_LEN
             assert len(container_dict["sealed_dek"]) != 44
         finally:
             config.PRIVATE_KEY_PATH = original_path
@@ -281,8 +273,8 @@ def test_round_trip_preserves_exact_bytes():
                 os.remove(config.PRIVATE_KEY_PATH)
 
 
-def test_encrypt_for_a_decrypt_as_b_fails_before_rsa():
-    """Encrypt for recipient A, attempt to decrypt as recipient B: fails with 'not encrypted for this identity' before RSA attempt."""
+def test_encrypt_for_a_decrypt_as_b_fails_before_kem():
+    """Encrypt for recipient A, attempt to decrypt as recipient B: fails before KEM decapsulation."""
     with tempfile.TemporaryDirectory() as tmpdir:
         # We'll create two key files and manually manage the config path
         key_a_path = os.path.join(tmpdir, "priv_a.pem")
@@ -554,15 +546,15 @@ def test_tampered_tag_no_output_file():
             env["PYTHONPATH"] = os.path.join(old_cwd, "src")
             try:
                 # Generate identity
-                subprocess.run(['python3', '-m', 'gun101gkp.cli', 'generate-identity'], env=env, check=True, capture_output=True)
+                subprocess.run([sys.executable, '-m', 'gun101gkp.cli', 'generate-identity'], env=env, check=True, capture_output=True)
                 # Get token
-                result = subprocess.run(['python3', '-m', 'gun101gkp.cli', 'show-identity'], capture_output=True, text=True, env=env, check=True)
+                result = subprocess.run([sys.executable, '-m', 'gun101gkp.cli', 'show-identity'], capture_output=True, text=True, env=env, check=True)
                 token = result.stdout.strip()
                 # Create a plain file
                 with open('plain.txt', 'wb') as f:
                     f.write(b'hello')
                 # Encrypt
-                subprocess.run(['python3', '-m', 'gun101gkp.cli', 'encrypt', 'plain.txt', '--recipient', token], env=env, check=True, capture_output=True)
+                subprocess.run([sys.executable, '-m', 'gun101gkp.cli', 'encrypt', 'plain.txt', '--recipient', token], env=env, check=True, capture_output=True)
                 assert os.path.exists('plain.txt.gkp')
                 # Read container, tamper tag
                 with open('plain.txt.gkp', 'rb') as f:
@@ -576,7 +568,7 @@ def test_tampered_tag_no_output_file():
                 with open('plain.txt.gkp', 'wb') as f:
                     f.write(tampered)
                 # Attempt decryption with output specified
-                result = subprocess.run(['python3', '-m', 'gun101gkp.cli', 'decrypt', 'plain.txt.gkp', '--output', 'out.txt'], env=env, capture_output=True)
+                result = subprocess.run([sys.executable, '-m', 'gun101gkp.cli', 'decrypt', 'plain.txt.gkp', '--output', 'out.txt'], env=env, capture_output=True)
                 # Should fail (non-zero exit)
                 assert result.returncode != 0
                 # Output file should not exist
@@ -608,15 +600,15 @@ def test_fingerprint_cli():
             env["PYTHONPATH"] = os.path.join(old_cwd, "src")
             try:
                 # Generate identity
-                subprocess.run(['python3', '-m', 'gun101gkp.cli', 'generate-identity'], env=env, check=True, capture_output=True)
+                subprocess.run([sys.executable, '-m', 'gun101gkp.cli', 'generate-identity'], env=env, check=True, capture_output=True)
                 # Get token via show-identity
-                result = subprocess.run(['python3', '-m', 'gun101gkp.cli', 'show-identity'], capture_output=True, text=True, env=env, check=True)
+                result = subprocess.run([sys.executable, '-m', 'gun101gkp.cli', 'show-identity'], capture_output=True, text=True, env=env, check=True)
                 token = result.stdout.strip()
                 # Test fingerprint command with explicit token
-                result = subprocess.run(['python3', '-m', 'gun101gkp.cli', 'fingerprint', '--token', token], capture_output=True, text=True, env=env, check=True)
+                result = subprocess.run([sys.executable, '-m', 'gun101gkp.cli', 'fingerprint', '--token', token], capture_output=True, text=True, env=env, check=True)
                 fingerprint_from_cli = result.stdout.strip()
                 # Also test fingerprint command without token (should use stored identity)
-                result = subprocess.run(['python3', '-m', 'gun101gkp.cli', 'fingerprint'], capture_output=True, text=True, env=env, check=True)
+                result = subprocess.run([sys.executable, '-m', 'gun101gkp.cli', 'fingerprint'], capture_output=True, text=True, env=env, check=True)
                 fingerprint_from_stored = result.stdout.strip()
                 # Both should be the same and be a valid fingerprint format
                 assert fingerprint_from_cli == fingerprint_from_stored
@@ -653,17 +645,17 @@ def test_reset_identity_cli():
             env["PYTHONPATH"] = os.path.join(old_cwd, "src")
             try:
                 # Generate identity
-                subprocess.run(['python3', '-m', 'gun101gkp.cli', 'generate-identity'], env=env, check=True, capture_output=True)
+                subprocess.run([sys.executable, '-m', 'gun101gkp.cli', 'generate-identity'], env=env, check=True, capture_output=True)
                 # Verify identity exists by checking that show-identity works
-                result = subprocess.run(['python3', '-m', 'gun101gkp.cli', 'show-identity'], env=env, capture_output=True, text=True, check=True)
+                result = subprocess.run([sys.executable, '-m', 'gun101gkp.cli', 'show-identity'], env=env, capture_output=True, text=True, check=True)
                 assert result.returncode == 0
                 token = result.stdout.strip()
                 assert token.startswith(config.TOKEN_PREFIX)
                 # Test reset-identity command (we need to provide the confirmation input)
-                result = subprocess.run(['python3', '-m', 'gun101gkp.cli', 'reset-identity'],
+                result = subprocess.run([sys.executable, '-m', 'gun101gkp.cli', 'reset-identity'],
                                       input='YES\n', text=True, env=env, check=True, capture_output=True)
                 # Verify that trying to show identity now fails
-                result = subprocess.run(['python3', '-m', 'gun101gkp.cli', 'show-identity'],
+                result = subprocess.run([sys.executable, '-m', 'gun101gkp.cli', 'show-identity'],
                                       env=env, capture_output=True, text=True)
                 assert result.returncode != 0
                 assert "Error: No identity found" in result.stderr
@@ -675,79 +667,24 @@ def test_reset_identity_cli():
                 os.remove(private_key_path)
 
 
-def test_exponent_validation():
-    """Load private key validates public exponent is 3 or 65537; rejects others."""
-    import math
-
-    from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateNumbers, RSAPublicNumbers
-    def make_usable_key(exponent, key_size):
-        """Generate a valid RSA private key with the given public exponent.
-        Repeats until exponent is coprime with phi(p,q)."""
-        while True:
-            # generate a temporary key to get random primes
-            temp = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
-            nums = temp.private_numbers()
-            p, q = nums.p, nums.q
-            phi = (p - 1) * (q - 1)
-            if math.gcd(exponent, phi) == 1:
-                # compute private exponent
-                d = pow(exponent, -1, phi)
-                pub_nums = RSAPublicNumbers(exponent, p * q)
-                dmp1 = d % (p - 1)
-                dmq1 = d % (q - 1)
-                iqmp = pow(q, -1, p)
-                priv_nums = RSAPrivateNumbers(p, q, d, dmp1, dmq1, iqmp, pub_nums)
-                return priv_nums.private_key()
-            # else loop again with new p,q
-
+def test_load_private_key_rejects_legacy_rsa_key():
+    """The v3 identity path refuses to load a legacy RSA private key."""
     with tempfile.TemporaryDirectory() as tmpdir:
         original_path = config.PRIVATE_KEY_PATH
         key_path = os.path.join(tmpdir, 'private_key.pem')
         config.PRIVATE_KEY_PATH = key_path
         try:
-            # Test exponent 3 (can be generated)
-            priv_key_3 = rsa.generate_private_key(public_exponent=3, key_size=config.RSA_KEY_SIZE)
-            priv_key_pem_3 = priv_key_3.private_bytes(
+            legacy_key = rsa.generate_private_key(
+                public_exponent=65537, key_size=config.LEGACY_RSA_KEY_SIZE
+            )
+            legacy_pem = legacy_key.private_bytes(
                 encoding=serialization.Encoding.PEM,
                 format=serialization.PrivateFormat.PKCS8,
-                encryption_algorithm=serialization.NoEncryption()
+                encryption_algorithm=serialization.NoEncryption(),
             )
             with open(key_path, 'wb') as f:
-                f.write(priv_key_pem_3)
-            loaded_key = load_private_key()
-            assert loaded_key.public_key().public_numbers().e == 3
-            # Test exponent 65537 (default)
-            priv_key_65537 = rsa.generate_private_key(public_exponent=65537, key_size=config.RSA_KEY_SIZE)
-            priv_key_pem_65537 = priv_key_65537.private_bytes(
-                encoding=serialization.Encoding.PEM,
-                format=serialization.PrivateFormat.PKCS8,
-                encryption_algorithm=serialization.NoEncryption()
-            )
-            with open(key_path, 'wb') as f:
-                f.write(priv_key_pem_65537)
-            loaded_key = load_private_key()
-            assert loaded_key.public_key().public_numbers().e == 65537
-            # Test rejection of exponent 5
-            key_e5 = make_usable_key(5, config.RSA_KEY_SIZE)
-            key_pem_e5 = key_e5.private_bytes(
-                encoding=serialization.Encoding.PEM,
-                format=serialization.PrivateFormat.PKCS8,
-                encryption_algorithm=serialization.NoEncryption()
-            )
-            with open(key_path, 'wb') as f:
-                f.write(key_pem_e5)
-            with pytest.raises(ValueError, match="Unusual public exponent"):
-                load_private_key()
-            # Test rejection of exponent 257
-            key_e257 = make_usable_key(257, config.RSA_KEY_SIZE)
-            key_pem_e257 = key_e257.private_bytes(
-                encoding=serialization.Encoding.PEM,
-                format=serialization.PrivateFormat.PKCS8,
-                encryption_algorithm=serialization.NoEncryption()
-            )
-            with open(key_path, 'wb') as f:
-                f.write(key_pem_e257)
-            with pytest.raises(ValueError, match="Unusual public exponent"):
+                f.write(legacy_pem)
+            with pytest.raises(ValueError, match="not an ML-KEM-1024 private key"):
                 load_private_key()
         finally:
             config.PRIVATE_KEY_PATH = original_path
@@ -755,77 +692,90 @@ def test_exponent_validation():
                 os.remove(key_path)
 
 
+def test_load_public_key_from_token_rejects_wrong_length():
+    """A v3 token with a valid base64 payload of the wrong length is rejected."""
+    bad_token = config.TOKEN_PREFIX + base64.b64encode(b"short key").decode()
+    with pytest.raises(ValueError, match="Failed to deserialize"):
+        load_public_key_from_token(bad_token)
+
+
+def _make_legacy_rsa_container(tmpdir, version, file_data):
+    """Build an authentic v2.0/v2.1 RSA-OAEP container and return (container, key_path)."""
+    key_path = os.path.join(tmpdir, "legacy_private_key.pem")
+    private_key = rsa.generate_private_key(
+        public_exponent=65537, key_size=config.LEGACY_RSA_KEY_SIZE
+    )
+    with open(key_path, 'wb') as f:
+        f.write(private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ))
+    public_der = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    legacy_token = config.LEGACY_RSA_TOKEN_PREFIX + base64.b64encode(public_der).decode('ascii')
+    recipient_fingerprint = legacy_rsa.get_legacy_fingerprint_from_token(legacy_token)
+
+    if version == "2.1":
+        aad = json.dumps({
+            "protocol": config.PROTOCOL,
+            "version": version,
+            "recipient_fingerprint": recipient_fingerprint,
+        }, separators=(',', ':')).encode('utf-8')
+    else:
+        aad = None
+    dek = os.urandom(config.DEK_LEN)
+    nonce, ciphertext, tag = encrypt(file_data, dek, associated_data=aad)
+    sealed_dek = private_key.public_key().encrypt(dek, legacy_rsa.legacy_rsa_oaep_padding())
+    container = {
+        "protocol": config.PROTOCOL,
+        "version": version,
+        "recipient_fingerprint": recipient_fingerprint,
+        "sealed_dek": base64.b64encode(sealed_dek).decode('ascii'),
+        "nonce": base64.b64encode(nonce).decode('ascii'),
+        "ciphertext": base64.b64encode(ciphertext).decode('ascii'),
+        "tag": base64.b64encode(tag).decode('ascii'),
+    }
+    return json.dumps(container).encode('utf-8'), key_path
+
+
 def test_decrypt_version_2_0_container():
-    """A container with format version \"2.0\" (no AAD) can be decrypted."""
+    """A legacy RSA-4096 container with format version \"2.0\" (no AAD) still decrypts."""
     with tempfile.TemporaryDirectory() as tmpdir:
-        original_path = config.PRIVATE_KEY_PATH
-        config.PRIVATE_KEY_PATH = os.path.join(tmpdir, "private_key.pem")
+        file_data = b"This is a test file for version 2.0 decryption."
+        container_data, key_path = _make_legacy_rsa_container(tmpdir, "2.0", file_data)
         try:
-            # Generate recipient identity
-            recipient_token = generate_identity()
-            # Create some file data
-            file_data = b"This is a test file for version 2.0 decryption."
-
-            # --- Manually create a version 2.0 container (as old code would have) ---
-            # Load recipient public key
-            public_key = load_public_key_from_token(recipient_token)
-            # Generate random DEK
-            dek = os.urandom(config.DEK_LEN)
-            # Encrypt file data with DEK using AES-256-GCM (no associated data for v2.0)
-            nonce, ciphertext, tag = encrypt(file_data, dek, associated_data=None)
-            # Seal DEK with RSA-OAEP
-            sealed_dek = public_key.encrypt(
-                dek,
-                padding.OAEP(
-                    mgf=padding.MGF1(algorithm=hashes.SHA256()),
-                    algorithm=hashes.SHA256(),
-                    label=None
-                )
-            )
-            # Compute recipient fingerprint
-            recipient_fingerprint = get_identity_fingerprint(recipient_token)
-            # Build container
-            container = {
-                "protocol": config.PROTOCOL,
-                "version": "2.0",
-                "recipient_fingerprint": recipient_fingerprint,
-                "sealed_dek": base64.b64encode(sealed_dek).decode('ascii'),
-                "nonce": base64.b64encode(nonce).decode('ascii'),
-                "ciphertext": base64.b64encode(ciphertext).decode('ascii'),
-                "tag": base64.b64encode(tag).decode('ascii')
-            }
-            container_data = json.dumps(container).encode('utf-8')
-
-            # Decrypt as recipient
-            decrypted = decrypt_as_recipient(container_data)
-            assert decrypted == file_data
+            assert decrypt_as_recipient(container_data, legacy_private_key_path=key_path) == file_data
         finally:
-            config.PRIVATE_KEY_PATH = original_path
-            if os.path.exists(config.PRIVATE_KEY_PATH):
-                os.remove(config.PRIVATE_KEY_PATH)
+            if os.path.exists(key_path):
+                os.remove(key_path)
 
 
 def test_decrypt_version_2_1_container():
-    """A container with format version \"2.1\" (with AAD) can be decrypted."""
+    """A legacy RSA-4096 container with format version \"2.1\" (with AAD) still decrypts."""
     with tempfile.TemporaryDirectory() as tmpdir:
-        original_path = config.PRIVATE_KEY_PATH
-        config.PRIVATE_KEY_PATH = os.path.join(tmpdir, "private_key.pem")
+        file_data = b"This is a test file for version 2.1 decryption."
+        container_data, key_path = _make_legacy_rsa_container(tmpdir, "2.1", file_data)
         try:
-            # Generate recipient identity
-            recipient_token = generate_identity()
-            # Create some file data
-            file_data = b"This is a test file for version 2.1 decryption."
-
-            # Use current encrypt_for_recipient (which writes FORMAT_VERSION and uses AAD)
-            container_data = encrypt_for_recipient(file_data, recipient_token)
-
-            # Decrypt as recipient
-            decrypted = decrypt_as_recipient(container_data)
-            assert decrypted == file_data
+            assert decrypt_as_recipient(container_data, legacy_private_key_path=key_path) == file_data
         finally:
-            config.PRIVATE_KEY_PATH = original_path
-            if os.path.exists(config.PRIVATE_KEY_PATH):
-                os.remove(config.PRIVATE_KEY_PATH)
+            if os.path.exists(key_path):
+                os.remove(key_path)
+
+
+def test_decrypt_legacy_container_without_legacy_key_fails_generic():
+    """Legacy containers without a legacy RSA key fail with a generic error."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        missing_key_path = os.path.join(tmpdir, "missing_rsa.pem")
+        container_data, key_path = _make_legacy_rsa_container(tmpdir, "2.1", b"legacy data")
+        try:
+            with pytest.raises(ValueError, match="Decryption failed"):
+                decrypt_as_recipient(container_data, legacy_private_key_path=missing_key_path)
+        finally:
+            if os.path.exists(key_path):
+                os.remove(key_path)
 
 
 def test_reject_unsupported_format_version():
@@ -834,52 +784,18 @@ def test_reject_unsupported_format_version():
         original_path = config.PRIVATE_KEY_PATH
         config.PRIVATE_KEY_PATH = os.path.join(tmpdir, "private_key.pem")
         try:
-            # Generate recipient identity
             recipient_token = generate_identity()
-            # Create some file data
-            file_data = b"This is a test file for unsupported version."
-
-            # --- Manually create a container with version "9.9" ---
-            # Load recipient public key
-            public_key = load_public_key_from_token(recipient_token)
-            # Generate random DEK
-            dek = os.urandom(config.DEK_LEN)
-            # Encrypt file data with DEK using AES-256-GCM (we'll use AAD as per current, but version is fake)
-            # We'll use the current AAD computation for consistency, but the version is not 2.0 or 2.1.
-            # However, note that the AAD computation uses the version from the container.
-            # We'll compute AAD with the fake version to match what the decrypt function would do.
-            recipient_fingerprint = get_identity_fingerprint(recipient_token)
-            aad_dict = {
-                "protocol": config.PROTOCOL,
-                "version": "9.9",  # fake version
-                "recipient_fingerprint": recipient_fingerprint
-            }
-            associated_data = json.dumps(aad_dict, separators=(',', ':')).encode('utf-8')
-            nonce, ciphertext, tag = encrypt(file_data, dek, associated_data=associated_data)
-            # Seal DEK with RSA-OAEP
-            sealed_dek = public_key.encrypt(
-                dek,
-                padding.OAEP(
-                    mgf=padding.MGF1(algorithm=hashes.SHA256()),
-                    algorithm=hashes.SHA256(),
-                    label=None
-                )
-            )
-            # Build container
             container = {
                 "protocol": config.PROTOCOL,
                 "version": "9.9",
-                "recipient_fingerprint": recipient_fingerprint,
-                "sealed_dek": base64.b64encode(sealed_dek).decode('ascii'),
-                "nonce": base64.b64encode(nonce).decode('ascii'),
-                "ciphertext": base64.b64encode(ciphertext).decode('ascii'),
-                "tag": base64.b64encode(tag).decode('ascii')
+                "recipient_fingerprint": get_identity_fingerprint(recipient_token),
+                "sealed_dek": base64.b64encode(os.urandom(config.ML_KEM_CIPHERTEXT_LEN)).decode('ascii'),
+                "nonce": base64.b64encode(os.urandom(config.AES_NONCE_LEN)).decode('ascii'),
+                "ciphertext": base64.b64encode(b"ciphertext").decode('ascii'),
+                "tag": base64.b64encode(b"0" * 16).decode('ascii'),
             }
-            container_data = json.dumps(container).encode('utf-8')
-
-            # Decrypt should raise ValueError("Decryption failed")
             with pytest.raises(ValueError, match="Decryption failed"):
-                decrypt_as_recipient(container_data)
+                decrypt_as_recipient(json.dumps(container).encode('utf-8'))
         finally:
             config.PRIVATE_KEY_PATH = original_path
             if os.path.exists(config.PRIVATE_KEY_PATH):
@@ -887,25 +803,64 @@ def test_reject_unsupported_format_version():
 
 
 def test_encrypt_for_recipient_writes_current_format_version():
-    """encrypt_for_recipient always writes the current FORMAT_VERSION."""
+    """encrypt_for_recipient always writes the current v3.0 FORMAT_VERSION."""
     with tempfile.TemporaryDirectory() as tmpdir:
         original_path = config.PRIVATE_KEY_PATH
         config.PRIVATE_KEY_PATH = os.path.join(tmpdir, "private_key.pem")
         try:
-            # Generate recipient identity
             recipient_token = generate_identity()
-            # Create some file data
-            file_data = b"This is a test file to check written version."
-
-            # Encrypt
-            container_data = encrypt_for_recipient(file_data, recipient_token)
-
-            # Parse container
+            container_data = encrypt_for_recipient(b"version check", recipient_token)
             container = json.loads(container_data.decode('utf-8'))
-            # Check that the version is exactly FORMAT_VERSION
-            assert container["version"] == config.FORMAT_VERSION
-            # Also check that it's one of the supported versions (should be)
+            assert container["version"] == config.FORMAT_VERSION == "3.0"
             assert container["version"] in config.SUPPORTED_FORMAT_VERSIONS
+            assert recipient_token.startswith(config.TOKEN_PREFIX)
+        finally:
+            config.PRIVATE_KEY_PATH = original_path
+            if os.path.exists(config.PRIVATE_KEY_PATH):
+                os.remove(config.PRIVATE_KEY_PATH)
+
+
+def test_v3_aad_binds_kem_ciphertext():
+    """Substituting a different valid KEM ciphertext for the same recipient fails."""
+    from cryptography.hazmat.primitives.asymmetric import mlkem
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        original_path = config.PRIVATE_KEY_PATH
+        config.PRIVATE_KEY_PATH = os.path.join(tmpdir, "private_key.pem")
+        try:
+            token = generate_identity()
+            container = json.loads(encrypt_for_recipient(b"bound data", token).decode())
+            public_key = mlkem.MLKEM1024PublicKey.from_public_bytes(
+                base64.b64decode(token[len(config.TOKEN_PREFIX):])
+            )
+            _, other_ct = public_key.encapsulate()
+            container["sealed_dek"] = base64.b64encode(other_ct).decode('ascii')
+            with pytest.raises(ValueError, match="Decryption failed"):
+                decrypt_as_recipient(json.dumps(container).encode('utf-8'))
+        finally:
+            config.PRIVATE_KEY_PATH = original_path
+            if os.path.exists(config.PRIVATE_KEY_PATH):
+                os.remove(config.PRIVATE_KEY_PATH)
+
+
+def test_v3_rejects_legacy_token():
+    """ML-KEM encryption refuses legacy v2 RSA identity tokens."""
+    legacy_token = config.LEGACY_RSA_TOKEN_PREFIX + base64.b64encode(b"rsa-key").decode('ascii')
+    with pytest.raises(ValueError, match="Token must start with prefix"):
+        encrypt_for_recipient(b"data", legacy_token)
+
+
+def test_v3_passphrase_protected_identity_roundtrip():
+    """Passphrase-encrypted ML-KEM identities work and reject wrong passphrases."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        original_path = config.PRIVATE_KEY_PATH
+        config.PRIVATE_KEY_PATH = os.path.join(tmpdir, "private_key.pem")
+        try:
+            token = generate_identity(passphrase="correct horse battery")
+            container = encrypt_for_recipient(b"passphrase payload", token)
+            assert decrypt_as_recipient(container, passphrase="correct horse battery") == b"passphrase payload"
+            with pytest.raises(ValueError, match="Failed to load private key"):
+                decrypt_as_recipient(container, passphrase="wrong")
         finally:
             config.PRIVATE_KEY_PATH = original_path
             if os.path.exists(config.PRIVATE_KEY_PATH):
